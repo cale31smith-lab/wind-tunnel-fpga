@@ -58,6 +58,7 @@ set_global_assignment -name VERILOG_FILE rtl/pid_controller.v
 set_global_assignment -name VERILOG_FILE rtl/mode_fsm.v
 set_global_assignment -name VERILOG_FILE rtl/four_decimal_vals.v
 set_global_assignment -name VERILOG_FILE rtl/autotune.v
+set_global_assignment -name VERILOG_FILE rtl/key_press.v
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
 set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
 set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85

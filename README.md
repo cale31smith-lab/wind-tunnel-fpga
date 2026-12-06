@@ -11,15 +11,15 @@ A closed-loop fan speed controller for a 3D-printed desktop wind tunnel, written
 |---|---|---|
 | M1 | PWM fan control + live RPM on HEX | **Done: working on hardware** (fan curve in `data/`, plot in `docs/`) |
 | M2 | VGA live graph | **Code complete, simulation passing.** Next: monitor test |
-| M3 | PID closed-loop + mode FSM | Skeleton (`pid_controller.v`, `mode_fsm.v`) + Python model |
-| M4 | Hardware step-test metrics | Skeleton (`step_test.v`) |
-| M5 | Relay auto-tune | Skeleton (`autotune.v`) |
+| M3 | PID closed-loop + mode FSM | **Code complete, simulation passing** (bit-exact vs. Python model). Next: hardware test (section 3c) |
+| M4 | Hardware step-test metrics | **Code complete, simulation passing.** Next: hardware test |
+| M5 | Relay auto-tune (Ziegler–Nichols PI) | **Code complete, simulation passing.** Next: hardware test |
 
 ## Repository layout
 
 ```
 rtl/                      Verilog design (all synthesizable)
-  wind_tunnel_top.v       board top level (M1 + M2)
+  wind_tunnel_top.v       board top level (M1-M5)
   pwm_gen.v               25 kHz PWM generator
   tach_period.v           tach synchronizer, glitch filter, revolution timer
   seq_divider.v           sequential 32-bit divider (Lab 11 style)
@@ -29,10 +29,11 @@ rtl/                      Verilog design (all synthesizable)
   seven_segment.v         hex -> 7-seg decoder (Labs 3/8/11)
   vga_timing.v            640x480 @ 60 Hz sync generator
   stripchart.v            scrolling RPM graph (ring buffer in on-chip RAM)
-  pid_controller.v        [skeleton M3]
-  mode_fsm.v              [skeleton M3]
-  step_test.v             [skeleton M4]
-  autotune.v              [skeleton M5]
+  key_press.v             button synchronizer + debounce + one pulse per press
+  mode_fsm.v              M3: MANUAL / CLOSED LOOP / STEP TEST / AUTOTUNE (KEY1)
+  pid_controller.v        M3: fixed-point PID, one shared multiplier, 8-state FSM
+  step_test.v             M4: 800 -> 1400 RPM step, measures rise/overshoot/settle/error
+  autotune.v              M5: relay auto-tune -> Ziegler-Nichols PI gains
 tb/                       testbenches (self-checking: print PASS/FAIL)
   fan_model.v             behavioral Noctua fan (simulation only)
 wind_tunnel.qpf           Quartus project (open this)
@@ -44,6 +45,8 @@ data/                     measured data (m1_fan_curve.csv)
 docs/                     plots and screenshots for the wiki
 python/
   pid_model.py            bit-accurate PID + fan model, test-vector generator
+  autotune_model.py       bit-accurate relay auto-tune + realistic RPM sensor model
+cad/                      3D-printed tunnel: final STLs, CAD scripts, print settings
 ```
 
 ## 1. Open the Quartus project
@@ -56,7 +59,6 @@ The project is already set up in the repo root. You need Quartus Prime Lite **23
 
 Only commit `wind_tunnel.qpf` and `wind_tunnel_top.qsf` from Quartus, never `db/` or `output_files/`. Only one person changes Quartus settings at a time.
 
-The skeleton modules compile but aren't instantiated in the top level yet, so Quartus will warn they're unused. That's expected.
 
 ## 2. Wiring (read before connecting anything)
 
@@ -108,6 +110,25 @@ Graph scale: 1 px = 4 RPM, 0 RPM on the bright bottom axis, grid every 200 RPM (
 
 If the left or right white border is missing in step (a), the picture is shifted. If the monitor says "no signal" or "out of range", check VGA_HS/VGA_VS pins in the Pin Planner.
 
+## 3c. M3-M5 hardware test (closed loop, step test, auto-tune)
+
+Controls: **KEY1 = mode** (LEDR3 MANUAL → LEDR4 CLOSED LOOP → LEDR5 STEP TEST → LEDR6 AUTOTUNE), **KEY2 = view**, KEY0 = reset.
+
+| Step | Do | Pass if |
+|---|---|---|
+| a | MANUAL, SW = 50 | Works exactly like M1 (LEDR3 on) |
+| b | KEY1 → CLOSED LOOP, set SW = 60 (setpoint = SW × 20 = **1200 RPM**) | HEX3..0 settles at 1200 ±10 within ~2 s; HEX5..4 shows the duty the PID picked (~70%). VGA shows the setpoint line |
+| c | Change SW to 40 / 75 (800 / 1500 RPM) | RPM follows each new setpoint, little or no overshoot on the graph |
+| d | Block part of the inlet with a card | Duty % goes **up** and RPM stays at the setpoint: that's the closed loop working |
+| e | KEY2 repeatedly | View cycles: RPM → "SP" setpoint → "P" Kp×100 → "I" Ki×100 → "d" Kd×100 |
+| f | KEY1 → STEP TEST, wait ~8 s | Fan holds 800 RPM for 3 s, steps to 1400; LEDR8 lights when done. KEY2 cycles "r" rise ms, "o" overshoot %, "S" settle ms, "E" steady error RPM. **Record these for the report.** |
+| g | KEY1 → AUTOTUNE | HEX5..4 shows "tu"; fan oscillates around 1000 RPM for ~2-4 s, then returns to CLOSED LOOP on its own with LEDR7 on |
+| h | KEY2 to the "P" and "I" views | New Kp/Ki (default before tuning: P 150, I 3). Write them down |
+| i | KEY1 ×3 back to STEP TEST | Run the step test again with the tuned gains and compare to step f |
+
+If LEDR7 stays off after AUTOTUNE, the fan never oscillated within 20 s (check the tach wiring); the old gains are kept.
+Gains on the display are ×100: "P 1271" means Kp = 12.71 PWM counts per RPM (Q8.8 value 3254).
+
 ## 4. Simulation
 
 All testbenches are self-checking: they print `PASS` or `FAIL` lines.
@@ -119,6 +140,10 @@ All testbenches are self-checking: they print `PASS` or `FAIL` lines.
 | `tb_four_decimal_vals.v` | Digit decode, leading-zero blanking, 9999 clamp | < 1 s |
 | `tb_rpm_meter.v` | 1700/1000/550/1200 RPM within ±2 with noise spikes + 3% pole asymmetry; stall → 0 | ~1.5 min |
 | `tb_top.v` | Whole design + simulated fan at 50/90/25% duty; RPM within 2%; HEX shows duty | ~2.5 min |
+| `tb_pid_controller.v` | 2000 PID updates bit-for-bit vs. `python/pid_model.py` (negative errors, saturation, anti-windup, integrator clamp, Kd, max gains) | < 1 s |
+| `tb_step_test.v` | 4 recorded step responses (good, tuned, P-only, overshooting): setpoint timing + all 4 metrics exact; abort | < 1 s |
+| `tb_autotune.v` | 3 recorded relay tunes (fan tau 0.4/0.6/1.0 s): same relay decision every tick, same Kp/Ki/Kd as Python; abort; 20 s timeout | < 1 s |
+| `tb_top_modes.v` | Whole design + fan: MANUAL → CLOSED LOOP holds 1200 RPM → view button → STEP TEST → AUTOTUNE → back to CLOSED LOOP with new gains, still holds 1200 | ~35 min |
 | `tb_vga_timing.v` | 2 frames: 800×525 total, 640×480 active, hsync 96 px @656, vsync 2 lines @490 | ~5 s |
 | `tb_stripchart.v` | Picture aligned to syncs (16/96/48 porches), bar edges on exact pixels, trace at correct row, scrolling, pause; writes `sim_*.ppm` screenshots | ~20 s |
 
@@ -129,6 +154,8 @@ All testbenches are self-checking: they print `PASS` or `FAIL` lines.
 iverilog -g2005 -o sim.vvp tb/tb_rpm_meter.v rtl/*.v && vvp sim.vvp
 iverilog -g2005 -o sim.vvp tb/tb_top.v tb/fan_model.v rtl/*.v && vvp sim.vvp
 ```
+
+**Why PI and not full PID for the auto-tune:** `python python/autotune_model.py` models the real sensor (one new RPM reading per revolution). With the Ziegler–Nichols **PID** rule the derivative of those stepped readings made the duty jump 18–40% at steady state; the ZN **PI** rule held within ~0.2 RPM with ~0.2% overshoot. So `autotune.v` uses ZN-PI (Kd = 0); the PID datapath still supports Kd.
 
 **PID model:** `python python/pid_model.py` compares P, PI, and PID on the simulated fan and writes test vectors with `--vectors pid_vectors.txt`. The fan model uses our measured curve. With the default gains, P-only control settles ~260–340 RPM short of the setpoint; PI gets within ~1 RPM. That result is the core argument for the PID design.
 
