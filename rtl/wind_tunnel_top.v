@@ -14,7 +14,7 @@
 //              (AUTOTUNE returns to CLOSED LOOP by itself with the new gains)
 //   KEY[2]   = VIEW: steps through what HEX shows (see below)
 //   SW[6:0]  = MANUAL: duty % (0..99)   CLOSED LOOP: setpoint = SW x 20 RPM
-//              (clamped to 400..1600 RPM, e.g. SW = 60 -> 1200 RPM)
+//              (clamped to 600..1600 RPM, e.g. SW = 60 -> 1200 RPM)
 //   SW[7]    = VGA test pattern (color bars)      SW[8] = pause the VGA graph
 //   SW[9]    = MANUAL only: force 100%
 //   LEDR[3..6] = mode: 3 MANUAL, 4 CLOSED LOOP, 5 STEP TEST, 6 AUTOTUNE
@@ -31,10 +31,12 @@
 //     view 4: HEX3..0 = Kd x 100,   HEX5..4 = "d"
 //   HEX (STEP TEST finished), KEY[2] cycles:
 //     "r" rise time ms | "o" overshoot % | "S" settling time ms | "E" steady error RPM
-//   VGA: live RPM (and the setpoint line in every mode except MANUAL)
+//   VGA: top panel with live RPM / setpoint / duty, mode, gains, status or
+//        step-test results; graph of RPM (shaded) + setpoint with labeled
+//        RPM and time axes (vga_text.v draws the text)
 //
-// Modules: pwm_gen, rpm_meter (tach_period + seq_divider), mode_fsm (key_press),
-//          pid_controller, step_test, autotune, vga_timing, stripchart
+// Modules: pwm_gen, rpm_meter (tach_period + seq_divider), rpm_guard, mode_fsm (key_press),
+//          pid_controller, step_test, autotune, vga_timing, stripchart, vga_text
 // ============================================================================
 module wind_tunnel_top #(
 	// 0 = FPGA pin drives the fan's PWM wire directly (push-pull, Noctua's
@@ -85,7 +87,9 @@ wire clk = CLOCK_50;
 wire rst = KEY[0];          // active-low reset
 
 /* ---------------- RPM measurement ---------------- */
-wire [15:0] rpm;
+wire [15:0] rpm_raw;        // straight from the tach meter
+wire        rpm_raw_valid;
+wire [15:0] rpm;            // guarded: what everything else uses
 wire        rpm_valid;
 wire        stalled;
 wire        tach_clean;
@@ -94,10 +98,21 @@ rpm_meter u_rpm (
 	.clk        (clk),
 	.rst        (rst),
 	.tach_in    (FAN_TACH),
-	.rpm        (rpm),
-	.rpm_valid  (rpm_valid),
+	.rpm        (rpm_raw),
+	.rpm_valid  (rpm_raw_valid),
 	.stalled    (stalled),
 	.tach_clean (tach_clean)
+);
+
+/* safeguard: median of 3 readings + hold short dropouts (see rpm_guard.v) */
+rpm_guard u_guard (
+	.clk       (clk),
+	.rst       (rst),
+	.rpm_in    (rpm_raw),
+	.rpm_valid (rpm_raw_valid),
+	.stalled   (stalled),
+	.rpm_out   (rpm),
+	.out_valid (rpm_valid)
 );
 
 /* ---------------- control tick (100 Hz) ---------------- */
@@ -159,9 +174,9 @@ begin
 	duty_sw = duty_pct_sw * 11'd20;
 end
 
-/* ---------------- setpoint from the switches: SW x 20 RPM, 400..1600 ---------------- */
+/* ---------------- setpoint from the switches: SW x 20 RPM, 600..1600 ---------------- */
 wire [15:0] sp_raw = SW[6:0] * 16'd20;
-wire [15:0] sp_sw  = (sp_raw < 16'd400)  ? 16'd400  :
+wire [15:0] sp_sw  = (sp_raw < 16'd600)  ? 16'd600  :
                      (sp_raw > 16'd1600) ? 16'd1600 : sp_raw;
 
 /* ---------------- M4: step test (drives the setpoint during the test) ---------------- */
@@ -218,7 +233,9 @@ autotune u_tune (
 wire [10:0] duty_pid;
 wire        pid_done;
 
-pid_controller u_pid (
+/* closed-loop duty never below 30%: keeps the fan well above its weakest
+   tach-signal speeds (the PID can still go down to ~575 RPM) */
+pid_controller #(.DUTY_MIN(11'd600)) u_pid (
 	.clk      (clk),
 	.rst      (rst),
 	.enable   (mode == CLOSED_LOOP || mode == STEP_TEST),
@@ -275,6 +292,8 @@ begin
 	else
 		disp_cnt <= disp_cnt + 24'd1;
 end
+
+wire disp_tick = (disp_cnt == DISPLAY_TICKS - 1);   // also refreshes the VGA numbers
 
 /* toggle an LED on every new measurement */
 reg meas_led;
@@ -446,6 +465,36 @@ vga_timing u_vga (
 	.y      (vga_y)
 );
 
+/* on-screen numbers and labels (python/gen_vga_text.py -> rtl/vga_text.v) */
+wire [10:0] duty_pct_vga = (mode == MANUAL) ? {4'd0, duty_pct_sw} : duty_pct_full;
+wire        txt_on, txt_panel;
+wire [23:0] txt_rgb;
+
+vga_text u_text (
+	.clk       (clk),
+	.rst       (rst),
+	.pix_en    (pix_en),
+	.x         (vga_x),
+	.y         (vga_y),
+	.latch     (disp_tick),
+	.v_rpm     (rpm),
+	.v_set     (setpoint),
+	.v_duty    ({5'd0, duty_pct_vga}),
+	.v_kp      (kp_x100[23:8]),
+	.v_ki      (ki_x100[23:8]),
+	.v_kd      (kd_x100[23:8]),
+	.v_rise    (cap9999({4'd0, rise_ms})),
+	.v_os      ({8'd0, overshoot_pct}),
+	.v_settle  (cap9999({4'd0, settle_ms})),
+	.v_err     (steady_err),
+	.mode      (mode),
+	.step_done (step_done),
+	.tune_ok   (tune_ok),
+	.text_on   (txt_on),
+	.text_rgb  (txt_rgb),
+	.panel     (txt_panel)
+);
+
 stripchart u_chart (
 	.clk          (clk),
 	.rst          (rst),
@@ -461,9 +510,12 @@ stripchart u_chart (
 	.show_set     (mode != MANUAL),
 	.meas_rpm     (rpm),
 	.set_rpm      (setpoint),
-	.r            (VGA_R),
-	.g            (VGA_G),
-	.b            (VGA_B),
+	.text_on      (txt_on),
+	.text_rgb     (txt_rgb),
+	.panel        (txt_panel),
+	.r_out        (VGA_R),
+	.g_out        (VGA_G),
+	.b_out        (VGA_B),
 	.hsync_out    (VGA_HS),
 	.vsync_out    (VGA_VS),
 	.blank_n      (VGA_BLANK_N)

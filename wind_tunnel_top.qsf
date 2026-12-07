@@ -49,10 +49,12 @@ set_global_assignment -name VERILOG_FILE rtl/vga_timing.v
 set_global_assignment -name VERILOG_FILE rtl/two_decimal_vals.v
 set_global_assignment -name VERILOG_FILE rtl/tach_period.v
 set_global_assignment -name VERILOG_FILE rtl/stripchart.v
+set_global_assignment -name VERILOG_FILE rtl/vga_text.v
 set_global_assignment -name VERILOG_FILE rtl/step_test.v
 set_global_assignment -name VERILOG_FILE rtl/seven_segment.v
 set_global_assignment -name VERILOG_FILE rtl/seq_divider.v
 set_global_assignment -name VERILOG_FILE rtl/rpm_meter.v
+set_global_assignment -name VERILOG_FILE rtl/rpm_guard.v
 set_global_assignment -name VERILOG_FILE rtl/pwm_gen.v
 set_global_assignment -name VERILOG_FILE rtl/pid_controller.v
 set_global_assignment -name VERILOG_FILE rtl/mode_fsm.v

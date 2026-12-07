@@ -7,8 +7,9 @@
 // pulled up to 3.3 V). This module:
 //   1. Synchronizes the tach input to CLOCK_50 (2 flip-flops) - the tach
 //      signal is asynchronous, so without this we get metastability.
-//   2. Glitch filter: the input must stay at a new level for GLITCH_CYCLES
-//      clocks before we believe it (PWM switching noise causes spikes).
+//   2. Noise filter: an up/down 'voting' counter. The output only changes
+//      after the line has spent ~GLITCH_CYCLES more clocks at the new level
+//      than at the old one, so PWM switching spikes can't fake OR hide edges.
 //   3. Times the gap between rising edges (one HALF revolution).
 //   4. Adds two consecutive halves -> one FULL revolution. Using a full
 //      revolution cancels the small asymmetry between the two magnet poles,
@@ -49,25 +50,40 @@ begin
 	end
 end
 
-/* ---------------- 2. glitch filter ---------------- */
+/* ---------------- 2. noise filter (integrating / "voting") ----------------
+   The PWM wire switches every 20-40 us, and with jumper wires next to each
+   other each switch can couple a short spike onto the tach line. The first
+   version of this filter restarted its count on ANY spike, so with a spike
+   every 40 us it never reached 50 us and real tach edges were thrown away
+   (on the real board RPM dropped to 0 / jumped around below ~60% duty).
+   Fix: a saturating up/down counter. Each clock it counts UP if the line
+   reads 1 and DOWN if it reads 0. The output only flips when the counter
+   reaches the top (-> 1) or the bottom (-> 0). A 1 us spike moves the count
+   by 50 out of 2500 and the real level pulls it straight back, so spikes
+   can neither fake an edge nor hide a real one. A real edge still takes
+   ~GLITCH_CYCLES (50 us) to pass; tach edges are milliseconds apart. */
+localparam [15:0] VOTE_MAX = GLITCH_CYCLES;
 reg        clean;
-reg [15:0] glitch_cnt;
+reg [15:0] vote;           // 0 .. VOTE_MAX
 always @(posedge clk or negedge rst)
 begin
 	if (rst == 1'b0)
 	begin
-		clean      <= 1'b1;
-		glitch_cnt <= 16'd0;
-	end
-	else if (sync2 == clean)
-		glitch_cnt <= 16'd0;                 // no change requested
-	else if (glitch_cnt == GLITCH_CYCLES - 1)
-	begin
-		clean      <= sync2;                 // new level held long enough
-		glitch_cnt <= 16'd0;
+		clean <= 1'b1;
+		vote  <= VOTE_MAX;
 	end
 	else
-		glitch_cnt <= glitch_cnt + 16'd1;
+	begin
+		if (sync2 == 1'b1 && vote != VOTE_MAX)
+			vote <= vote + 16'd1;
+		else if (sync2 == 1'b0 && vote != 16'd0)
+			vote <= vote - 16'd1;
+
+		if (vote == VOTE_MAX)
+			clean <= 1'b1;
+		else if (vote == 16'd0)
+			clean <= 1'b0;
+	end
 end
 assign tach_clean = clean;
 

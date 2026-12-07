@@ -35,7 +35,8 @@ stripchart dut (
 	.active(active), .hsync_in(hs_raw), .vsync_in(vs_raw), .x(x), .y(y),
 	.sample_tick(sample_tick), .pause(pause), .test_pattern(test_pattern),
 	.show_set(show_set), .meas_rpm(meas_rpm), .set_rpm(set_rpm),
-	.r(r), .g(g), .b(b), .hsync_out(hsync_out), .vsync_out(vsync_out), .blank_n(blank_n)
+	.text_on(1'b0), .text_rgb(24'd0), .panel(1'b0),          // text tested in tb_screen.v
+	.r_out(r), .g_out(g), .b_out(b), .hsync_out(hsync_out), .vsync_out(vsync_out), .blank_n(blank_n)
 );
 
 integer errors = 0;
@@ -127,7 +128,8 @@ real    rpm_now, target, noise;
 integer s, seed;
 reg [15:0] sp;
 
-localparam [23:0] GREEN = 24'h20FF60, WHITE = 24'hFFFFFF, YELLOW = 24'hFFFF00, BLACK = 24'h000000;
+localparam [23:0] GREEN = 24'h20FF60, WHITE = 24'hFFFFFF, YELLOW = 24'hFFFF00, BLACK = 24'h000000,
+                  FILL = 24'h0C2E18, BG = 24'h070A12;
 
 initial begin
 	seed = 7;
@@ -161,27 +163,29 @@ initial begin
 	dump_ppm("sim_graph.ppm");
 
 	// after exactly 640 samples head = 0, so column x shows sample x.
-	// Sample 50 is in the flat 929 RPM region; set trace = 929 -> h = 232 -> row 228.
-	// measured trace at column 50 must be green somewhere in rows 226..231
-	if (img[228*640 + 50] !== GREEN && img[229*640 + 50] !== GREEN &&
-	    img[227*640 + 50] !== GREEN && img[230*640 + 50] !== GREEN) begin
-		$display("FAIL measured trace missing near row 228 at column 50");
+	// Sample 50 is in the flat 929 RPM region: h = 929/5 = 185 -> row 465-185 = 280.
+	// measured trace at column 50 must be green somewhere in rows 278..282
+	if (img[280*640 + 50] !== GREEN && img[281*640 + 50] !== GREEN &&
+	    img[279*640 + 50] !== GREEN && img[282*640 + 50] !== GREEN) begin
+		$display("FAIL measured trace missing near row 280 at column 50");
 		errors = errors + 1;
 	end else
-		$display("ok   929 RPM drawn at row ~228 (1 px = 4 RPM, 0 RPM at row 460)");
-	expect_px(440, 50, BLACK, "empty space below trace");
+		$display("ok   929 RPM drawn at row ~280 (1 px = 5 RPM, 0 RPM at row 465)");
+	expect_px(440, 50, FILL, "shaded area below trace");
+	expect_px(150, 50, BG,   "background above trace");
+	expect_px(280, 20, BG,   "no trace in label gutter (x<40)");
 
 	/* ---- 3. scrolling: one new sample at 1800 RPM appears at the right edge ---- */
 	show_set = 1'b0;
-	push_sample(16'd1800, 16'd0);              // h = 450 -> rows 10..11
+	push_sample(16'd1800, 16'd0);              // h = 360 -> row 105
 	capture_frame;
-	expect_px(10, 639, GREEN, "newest sample at right edge");
+	expect_px(105, 639, GREEN, "newest sample at right edge");
 
 	/* ---- 4. pause: new samples must NOT be stored ---- */
 	pause = 1'b1;
 	for (s = 0; s < 20; s = s + 1) push_sample(16'd0, 16'd0);
 	capture_frame;
-	expect_px(10, 639, GREEN, "graph frozen while paused");
+	expect_px(105, 639, GREEN, "graph frozen while paused");
 
 	if (errors == 0) $display("PASS tb_stripchart");
 	else             $display("FAIL tb_stripchart (%0d errors)", errors);

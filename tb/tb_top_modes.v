@@ -1,6 +1,7 @@
 // ============================================================================
 // tb_top_modes.v - M3-M5 integration test: whole board + simulated fan
-// Real 100 Hz control tick and real tach/RPM path; faster fan (tau 0.15 s)
+// Real 100 Hz control tick and real tach/RPM path, WITH PWM crosstalk spikes
+// on the tach wire (1 us at every PWM edge); faster fan (tau 0.15 s)
 // and a short button debounce so the run stays a few seconds long.
 //   1. MANUAL 50%                      -> fan spins, LEDR[3] on
 //   2. KEY[1] -> CLOSED LOOP, SW = 60  -> PID holds 1200 RPM (within 2%)
@@ -32,7 +33,7 @@ wind_tunnel_top #(.DISPLAY_TICKS(500000), .KEY_LOCKOUT(1000)) dut (
 	.VGA_HS(VGA_HS), .VGA_VS(VGA_VS), .VGA_BLANK_N(VGA_BLANK_N), .VGA_SYNC_N(VGA_SYNC_N)
 );
 
-fan_model #(.TAU_S(0.15), .ASYMMETRY(0.03)) fan (
+fan_model #(.TAU_S(0.15), .ASYMMETRY(0.03), .NOISE_NS(1000.0)) fan (
 	.clk(CLOCK_50), .pwm(FAN_PWM), .tach(FAN_TACH)
 );
 

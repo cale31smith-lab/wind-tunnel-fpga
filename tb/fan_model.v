@@ -10,6 +10,8 @@
 //   (real fan: roughly 0.5-1 s; use something small to keep sims short)
 // - Tach: 2 pulses per revolution -> toggles 4 times per revolution
 // - Optional asymmetry between the two pulses (real magnets aren't perfect)
+// - Optional PWM crosstalk (NOISE_NS > 0): a NOISE_NS-long spike flips the
+//   tach line at every PWM edge, like jumper wires running side by side
 //
 // Reused later for PID / step-test / auto-tune simulations.
 // ============================================================================
@@ -17,12 +19,24 @@
 module fan_model #(
 	parameter real TAU_S      = 0.5,     // speed time constant (seconds)
 	parameter real ASYMMETRY  = 0.03,    // +/- fraction between the 2 pulses
-	parameter real CLK_PERIOD = 20.0     // ns
+	parameter real CLK_PERIOD = 20.0,    // ns
+	parameter real NOISE_NS   = 0.0      // 0 = clean tach wire
 )(
 	input      clk,
 	input      pwm,          // 1 = high (after any external inversion)
-	output reg tach
+	output     tach
 );
+
+reg tach_i;                  // the fan's real tach output
+reg spike = 1'b0;            // crosstalk from the PWM wire
+assign tach = tach_i ^ spike;
+
+generate if (NOISE_NS > 0.0) begin : g_noise
+	always @(pwm) begin
+		spike = 1'b1;
+		#(NOISE_NS) spike = 1'b0;
+	end
+end endgenerate
 
 real duty_frac;
 real target_rpm;
@@ -31,7 +45,7 @@ integer high_cnt;
 integer win_cnt;
 
 initial begin
-	tach       = 1'b1;
+	tach_i     = 1'b1;
 	rpm        = 0.0;
 	target_rpm = 0.0;
 	duty_frac  = 0.0;
@@ -72,9 +86,9 @@ initial begin
 			if (pole == 0) half_rev_ns = half_rev_ns * (1.0 + ASYMMETRY);
 			else           half_rev_ns = half_rev_ns * (1.0 - ASYMMETRY);
 			pole = 1 - pole;
-			tach = 1'b0;
+			tach_i = 1'b0;
 			#(half_rev_ns / 2.0);
-			tach = 1'b1;
+			tach_i = 1'b1;
 			#(half_rev_ns / 2.0);
 		end
 	end
