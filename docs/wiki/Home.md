@@ -2,11 +2,11 @@
 
 **James Wood, Cale Smith** · ECE 287 Digital Systems Design, Miami University · Fall 2026 · [Source code](https://github.com/cale31smith-lab/wind-tunnel-fpga)
 
-![Assembled wind tunnel with the test wing (CAD render)](https://raw.githubusercontent.com/cale31smith-lab/wind-tunnel-fpga/main/docs/wiki/tunnel_assembled_wing.png)
+![The finished wind tunnel](https://raw.githubusercontent.com/cale31smith-lab/wind-tunnel-fpga/main/docs/wiki/photo_tunnel_side.jpg)
 
-*Our 3D-printed suction wind tunnel (CAD render). The fan at the far end pulls air through the tunnel and past a small SD7037 wing in the windowed test section.*
+*Our 3D-printed suction wind tunnel. The fan on the left pulls air in through the honeycomb inlet on the right and past a small SD7037 wing in the windowed test section.*
 
-**Demo video:** TODO add the YouTube link here once it is uploaded.
+**Demo video:** [VIDEO SLOT: YouTube demo link goes here]
 
 For this project we built a closed-loop fan speed controller for a small 3D-printed wind tunnel, done completely in digital hardware on a DE1-SoC FPGA with no processor. The FPGA drives a 120 mm PC fan with a 25 kHz PWM signal, measures the fan's real speed from its tachometer, and holds a target speed with a fixed-point PID controller. It can also test itself (a hardware step test that measures rise time, overshoot, settling time and error) and tune itself (a relay auto-tune that finds the PID gains with one experiment), and it shows everything live on a VGA monitor with a scrolling graph and on-screen numbers.
 
