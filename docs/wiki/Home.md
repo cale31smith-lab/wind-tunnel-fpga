@@ -15,7 +15,7 @@ For this project we built a closed-loop fan speed controller for a small 3D-prin
 1. [Problem](1.-Problem): why a wind tunnel fan needs closed-loop control
 2. [Background](2.-Background): PWM fans, PID control, relay auto-tuning, VGA, small wind tunnels
 3. [Design](3.-Design): how the whole system is built, module by module, and how to rebuild or extend it
-4. [Results](4.-Results): measured fan curve, controller results, the tach noise problem we found and fixed, test results
+4. [Results](4.-Results): measured fan curve, controller and auto-tune results, step test, verification
 5. [Conclusion](5.-Conclusion)
 6. [Pictures and Video](6.-Pictures-and-Video)
 7. [Citations](7.-Citations): references and every design element we borrowed
