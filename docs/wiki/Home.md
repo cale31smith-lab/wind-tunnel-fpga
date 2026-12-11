@@ -6,7 +6,7 @@
 
 *Our 3D-printed suction wind tunnel. The fan on the left pulls air in through the honeycomb inlet on the right and past a small SD7037 wing in the windowed test section.*
 
-**Demo video:** [VIDEO SLOT: YouTube demo link goes here]
+**Demo videos:** [Manual](https://www.youtube.com/shorts/JXOK_CtXOQc) · [Closed loop](https://www.youtube.com/shorts/O5e51BgRbWY) · [Step test](https://www.youtube.com/shorts/P06mb7UJ5q4) · [Auto-tune](https://www.youtube.com/shorts/p44YIxM49MY) (one per mode, see [Pictures and Video](6.-Pictures-and-Video))
 
 For this project we built a closed-loop fan speed controller for a small 3D-printed wind tunnel, done completely in digital hardware on a DE1-SoC FPGA with no processor. The FPGA drives a 120 mm PC fan with a 25 kHz PWM signal, measures the fan's real speed from its tachometer, and holds a target speed with a fixed-point PID controller. It can also test itself (a hardware step test that measures rise time, overshoot, settling time and error) and tune itself (a relay auto-tune that finds the PID gains with one experiment), and it shows everything live on a VGA monitor with a scrolling graph and on-screen numbers.
 
